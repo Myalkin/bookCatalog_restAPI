@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Каталог книг - REST API</title>
+</head>
+<body>
+<h1>Каталог книг</h1>
+
+<div style="display: flex; gap: 30px;">
+    <!-- Левая панель - форма добавления книги -->
+    <div style="width: 300px; padding: 20px; background: #f8f9fa; border-radius: 8px;">
+        <h2>Добавить новую книгу</h2>
+        <form id="bookForm">
+            <div style="margin-bottom: 15px;">
+                <label>Название книги *</label>
+                <input type="text" id="title" required style="width: 100%; padding: 8px;">
+            </div>
+
+            <div style="margin-bottom: 15px;">
+                <label>ID автора *</label>
+                <input type="number" id="authorId" required style="width: 100%; padding: 8px;">
+                <small>Используйте ID из списка авторов</small>
+            </div>
+
+            <div style="margin-bottom: 15px;">
+                <label>Год издания *</label>
+                <input type="number" id="publicationYear" required style="width: 100%; padding: 8px;">
+            </div>
+
+            <div style="margin-bottom: 15px;">
+                <label>ISBN *</label>
+                <input type="text" id="isbn" required pattern="\d{10}|\d{13}" style="width: 100%; padding: 8px;">
+                <small>10 или 13 цифр</small>
+            </div>
+
+            <div style="margin-bottom: 15px;">
+                <label>Описание</label>
+                <textarea id="description" style="width: 100%; padding: 8px; height: 60px;"></textarea>
+            </div>
+
+            <div style="margin-bottom: 15px;">
+                <label>Жанр</label>
+                <input type="text" id="genre" style="width: 100%; padding: 8px;">
+            </div>
+
+            <div style="margin-bottom: 15px;">
+                <label>Количество страниц *</label>
+                <input type="number" id="pageCount" required style="width: 100%; padding: 8px;">
+            </div>
+
+            <button type="submit" style="width: 100%; padding: 10px; background: #007bff; color: white; border: none; cursor: pointer;">
+                Добавить книгу
+            </button>
+            <button type="button" onclick="clearForm()" style="width: 100%; padding: 10px; margin-top: 10px; background: #6c757d; color: white; border: none; cursor: pointer;">
+                Очистить форму
+            </button>
+        </form>
+
+        <hr style="margin: 20px 0;">
+
+        <h3>Добавить автора</h3>
+        <form id="authorForm">
+            <div style="margin-bottom: 15px;">
+                <label>Имя *</label>
+                <input type="text" id="authorFirstName" required style="width: 100%; padding: 8px;">
+            </div>
+
+            <div style="margin-bottom: 15px;">
+                <label>Фамилия *</label>
+                <input type="text" id="authorLastName" required style="width: 100%; padding: 8px;">
+            </div>
+
+            <div style="margin-bottom: 15px;">
+                <label>Email *</label>
+                <input type="email" id="authorEmail" required style="width: 100%; padding: 8px;">
+            </div>
+
+            <button type="submit" style="width: 100%; padding: 10px; background: #28a745; color: white; border: none; cursor: pointer;">
+                Добавить автора
+            </button>
+        </form>
+    </div>
+
+    <!-- Основной контент -->
+    <div style="flex: 1;">
+        <!-- Поиск -->
+        <div style="background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
+            <h2>Поиск книг</h2>
+            <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+                <input type="text" id="searchAuthor" placeholder="Автор..." style="flex: 1; padding: 8px;">
+                <input type="number" id="searchYear" placeholder="Год..." style="flex: 1; padding: 8px;">
+                <input type="text" id="searchGenre" placeholder="Жанр..." style="flex: 1; padding: 8px;">
+            </div>
+            <button onclick="searchBooks()" style="padding: 10px 20px; background: #17a2b8; color: white; border: none; cursor: pointer;">
+                Поиск
+            </button>
+            <button onclick="loadAllBooks()" style="padding: 10px 20px; margin-left: 10px; background: #6c757d; color: white; border: none; cursor: pointer;">
+                Показать все
+            </button>
+        </div>
+
+        <!-- Списки -->
+        <div style="display: flex; gap: 20px;">
+            <!-- Книги -->
+            <div style="flex: 2;">
+                <h2>Книги (<span id="booksCount">0</span>)</h2>
+                <div id="booksContainer">
+                    <!-- Книги будут загружены здесь -->
+                    <p>Загрузка книг...</p>
+                </div>
+            </div>
+
+            <!-- Авторы -->
+            <div style="flex: 1;">
+                <h2>Авторы (<span id="authorsCount">0</span>)</h2>
+                <div id="authorsContainer">
+                    <!-- Авторы будут загружены здесь -->
+                    <p>Загрузка авторов...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Уведомления -->
+<div id="notification" style="display: none; position: fixed; top: 20px; right: 20px; padding: 15px 25px; border-radius: 5px; color: white; font-weight: bold; z-index: 1000;"></div>
+
+<script>
+    // Базовые URL API
+    const API_BASE = 'http://localhost:8080/api';
+
+    // DOM элементы
+    const booksContainer = document.getElementById('booksContainer');
+    const authorsContainer = document.getElementById('authorsContainer');
+    const booksCount = document.getElementById('booksCount');
+    const authorsCount = document.getElementById('authorsCount');
+    const notification = document.getElementById('notification');
+
+    // Загрузка данных при старте
+    document.addEventListener('DOMContentLoaded', function() {
+        loadAllBooks();
+        loadAllAuthors();
+    });
+
+    // Загрузка всех книг
+    async function loadAllBooks() {
+        try {
+            const response = await fetch(`${API_BASE}/books`);
+            if (!response.ok) throw new Error('Ошибка загрузки книг');
+            const books = await response.json();
+            displayBooks(books);
+        } catch (error) {
+            showError('Ошибка загрузки книг: ' + error.message);
+            booksContainer.innerHTML = '<p style="color: red;">Ошибка загрузки книг</p>';
+        }
+    }
+
+    // Загрузка всех авторов
+    async function loadAllAuthors() {
+        try {
+            const response = await fetch(`${API_BASE}/authors`);
+            if (!response.ok) throw new Error('Ошибка загрузки авторов');
+            const authors = await response.json();
+            displayAuthors(authors);
+        } catch (error) {
+            showError('Ошибка загрузки авторов: ' + error.message);
+            authorsContainer.innerHTML = '<p style="color: red;">Ошибка загрузки авторов</p>';
+        }
+    }
+
+    // Отображение книг
+    function displayBooks(books) {
+        if (!books || books.length === 0) {
+            booksContainer.innerHTML = '<p>Книг не найдено</p>';
+            booksCount.textContent = '0';
+            return;
+        }
+
+        booksCount.textContent = books.length;
+
+        let html = '<div style="display: flex; flex-wrap: wrap; gap: 15px;">';
+        books.forEach(book => {
+            html += `
+                <div style="background: white; border: 1px solid #ddd; border-radius: 8px; padding: 15px; width: 280px;">
+                    <h3 style="margin-bottom: 10px;">${book.title || 'Без названия'}</h3>
+                    <p><strong>Автор:</strong> ${book.authorName || 'Неизвестен'}</p>
+                    <p><strong>Год:</strong> ${book.publicationYear || '-'}</p>
+                    <p><strong>ISBN:</strong> <code>${book.isbn || '-'}</code></p>
+                    <p><strong>Жанр:</strong> ${book.genre || '-'}</p>
+                    <p><strong>Страниц:</strong> ${book.pageCount || '-'}</p>
+                    <div style="margin-top: 10px;">
+                        <button onclick="deleteBook(${book.id})" style="padding: 5px 10px; background: #dc3545; color: white; border: none; cursor: pointer; margin-right: 5px;">
+                            Удалить
+                        </button>
+                        <button onclick="showBookDetails(${book.id})" style="padding: 5px 10px; background: #17a2b8; color: white; border: none; cursor: pointer;">
+                            Подробнее
+                        </button>
+                    </div>
+                </div>
+            `;
+        });
+        html += '</div>';
+        booksContainer.innerHTML = html;
+    }
+
+    // Отображение авторов
+    function displayAuthors(authors) {
+        if (!authors || authors.length === 0) {
+            authorsContainer.innerHTML = '<p>Авторов не найдено</p>';
+            authorsCount.textContent = '0';
+            return;
+        }
+
+        authorsCount.textContent = authors.length;
+
+        let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
+        authors.forEach(author => {
+            html += `
+                <div style="background: white; border: 1px solid #ddd; border-radius: 8px; padding: 10px;">
+                    <p><strong>${author.firstName || ''} ${author.lastName || ''}</strong></p>
+                    <p style="font-size: 12px; color: #666;">ID: ${author.id}</p>
+                    <p style="font-size: 12px; color: #666;">${author.email || ''}</p>
+                </div>
+            `;
+        });
+        html += '</div>';
+        authorsContainer.innerHTML = html;
+    }
+
+    // Добавление книги
+    document.getElementById('bookForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+
+        const bookData = {
+            title: document.getElementById('title').value,
+            authorId: parseInt(document.getElementById('authorId').value),
+            publicationYear: parseInt(document.getElementById('publicationYear').value),
+            isbn: document.getElementById('isbn').value,
+            description: document.getElementById('description').value,
+            genre: document.getElementById('genre').value,
+            pageCount: parseInt(document.getElementById('pageCount').value),
+            publisher: '',
+            language: 'Русский',
+            price: 0
+        };
+
+        try {
+            const response = await fetch(`${API_BASE}/books`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(bookData)
+            });
+
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.message || 'Ошибка создания книги');
+            }
+
+            showSuccess('Книга успешно добавлена!');
+            clearForm();
+            loadAllBooks();
+            loadAllAuthors();
+        } catch (error) {
+            showError('Ошибка: ' + error.message);
+        }
+    });
+
+    // Добавление автора
+    document.getElementById('authorForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+
+        const authorData = {
+            firstName: document.getElementById('authorFirstName').value,
+            lastName: document.getElementById('authorLastName').value,
+            email: document.getElementById('authorEmail').value,
+            biography: ''
+        };
+
+        try {
+            const response = await fetch(`${API_BASE}/authors`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(authorData)
+            });
+
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.message || 'Ошибка создания автора');
+            }
+
+            showSuccess('Автор успешно добавлен!');
+            document.getElementById('authorForm').reset();
+            loadAllAuthors();
+        } catch (error) {
+            showError('Ошибка: ' + error.message);
+        }
+    });
+
+    // Удаление книги
+    async function deleteBook(id) {
+        if (!confirm('Удалить эту книгу?')) return;
+
+        try {
+            const response = await fetch(`${API_BASE}/books/${id}`, {
+                method: 'DELETE'
+            });
+
+            if (!response.ok) throw new Error('Ошибка удаления книги');
+
+            showSuccess('Книга удалена!');
+            loadAllBooks();
+        } catch (error) {
+            showError('Ошибка удаления: ' + error.message);
+        }
+    }
+
+    // Поиск книг
+    async function searchBooks() {
+        const author = document.getElementById('searchAuthor').value;
+        const year = document.getElementById('searchYear').value;
+        const genre = document.getElementById('searchGenre').value;
+
+        let url = `${API_BASE}/books?`;
+        const params = [];
+
+        if (author) params.push(`author=${encodeURIComponent(author)}`);
+        if (year) params.push(`year=${year}`);
+        if (genre) params.push(`genre=${encodeURIComponent(genre)}`);
+
+        url += params.join('&');
+
+        try {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error('Ошибка поиска');
+            const books = await response.json();
+            displayBooks(books);
+        } catch (error) {
+            showError('Ошибка поиска: ' + error.message);
+        }
+    }
+
+    // Показать детали книги
+    async function showBookDetails(id) {
+        try {
+            const response = await fetch(`${API_BASE}/books/${id}`);
+            if (!response.ok) throw new Error('Ошибка загрузки деталей');
+            const book = await response.json();
+
+            const details = `
+                Название: ${book.title || '-'}\n
+                Автор: ${book.authorName || '-'}\n
+                Год: ${book.publicationYear || '-'}\n
+                ISBN: ${book.isbn || '-'}\n
+                Жанр: ${book.genre || '-'}\n
+                Страниц: ${book.pageCount || '-'}\n
+                Издатель: ${book.publisher || '-'}\n
+                Язык: ${book.language || '-'}\n
+                Цена: ${book.price || '0'} руб.
+            `;
+
+            alert(details);
+        } catch (error) {
+            showError('Ошибка: ' + error.message);
+        }
+    }
+
+    // Очистка формы
+    function clearForm() {
+        document.getElementById('bookForm').reset();
+    }
+
+    // Уведомления
+    function showSuccess(message) {
+        notification.textContent = message;
+        notification.style.backgroundColor = '#28a745';
+        notification.style.display = 'block';
+        setTimeout(() => notification.style.display = 'none', 3000);
+    }
+
+    function showError(message) {
+        notification.textContent = message;
+        notification.style.backgroundColor = '#dc3545';
+        notification.style.display = 'block';
+        setTimeout(() => notification.style.display = 'none', 5000);
+    }
+</script>
+</body>
+</html>
